@@ -297,6 +297,7 @@ def replicator(app, monkeypatch):
     """Fake Replicator plus a stage, reachable through the real update callback."""
     settings = {"/omni/replicator/captureOnPlay": True}
     created = []
+    feed = {"data": None}
 
     class Annotator:
         def attach(self, _rps):
@@ -306,7 +307,7 @@ def replicator(app, monkeypatch):
             pass
 
         def get_data(self):
-            return None
+            return feed["data"]
 
     def create_render_product(_camera, _resolution):
         created.append(1)
@@ -334,7 +335,7 @@ def replicator(app, monkeypatch):
         "get_settings",
         lambda: types.SimpleNamespace(get=settings.get),
     )
-    return types.SimpleNamespace(rep=rep, settings=settings, created=created, context=context)
+    return types.SimpleNamespace(rep=rep, settings=settings, created=created, context=context, feed=feed)
 
 
 def tick(app, count=1):
@@ -386,6 +387,77 @@ def test_render_product_waits_for_the_app_to_finish_loading(app, replicator):
     assert replicator.created == []
     app.ready = True
     tick(app, BOOT_TICKS)
+    assert len(replicator.created) == 1
+
+
+class FakeFrame:
+    size = 1
+
+    def __getitem__(self, _key):
+        return self
+
+
+EMPTY = types.SimpleNamespace(size=0)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = {"t": 1000.0}
+    monkeypatch.setattr(live_view, "time", types.SimpleNamespace(time=lambda: now["t"]))
+    return now
+
+
+def stall(app, clock, ticks, seconds):
+    for _ in range(ticks):
+        clock["t"] += seconds / ticks
+        tick(app)
+
+
+def test_render_product_that_stops_delivering_is_rebuilt(app, replicator, clock):
+    """clear_scene after a play left the boot-time product empty forever (5.1.0, 6/6 boots)."""
+    live_view.start(free_port(), HOST)
+    replicator.feed["data"] = FakeFrame()
+    tick(app, BOOT_TICKS + 5)
+    replicator.feed["data"] = EMPTY
+    stall(app, clock, live_view.STALL_TICKS + 1, live_view.STALL_SECONDS + 1)
+    tick(app)
+    assert len(replicator.created) == 2
+    assert live_view._active.rebuilds == 1
+
+
+@pytest.mark.parametrize(
+    "ticks, seconds",
+    [
+        (live_view.STALL_TICKS + 1, live_view.STALL_SECONDS / 2),  # fast ticks, short gap
+        (live_view.STALL_TICKS // 2, live_view.STALL_SECONDS * 5),  # a long step with few updates
+    ],
+)
+def test_short_or_sparse_gaps_do_not_rebuild(app, replicator, clock, ticks, seconds):
+    live_view.start(free_port(), HOST)
+    replicator.feed["data"] = FakeFrame()
+    tick(app, BOOT_TICKS + 5)
+    replicator.feed["data"] = EMPTY
+    stall(app, clock, ticks, seconds)
+    assert len(replicator.created) == 1
+
+
+def test_a_frame_resets_the_stall_count(app, replicator, clock):
+    live_view.start(free_port(), HOST)
+    replicator.feed["data"] = FakeFrame()
+    tick(app, BOOT_TICKS + 5)
+    for _ in range(3):
+        replicator.feed["data"] = EMPTY
+        stall(app, clock, live_view.STALL_TICKS - 1, live_view.STALL_SECONDS - 0.1)
+        replicator.feed["data"] = FakeFrame()
+        tick(app)
+    assert len(replicator.created) == 1
+
+
+def test_product_that_never_delivered_is_left_to_warm_up(app, replicator, clock):
+    live_view.start(free_port(), HOST)
+    replicator.feed["data"] = EMPTY
+    tick(app, BOOT_TICKS)
+    stall(app, clock, live_view.STALL_TICKS * 3, live_view.STALL_SECONDS * 3)
     assert len(replicator.created) == 1
 
 

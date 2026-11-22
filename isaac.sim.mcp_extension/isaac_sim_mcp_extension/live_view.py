@@ -62,6 +62,11 @@ DEFAULT_TARGET = [0.4, 0.0, 0.4]
 DEFAULT_ORBIT = {"yaw": -35.0, "pitch": 22.0, "dist": 2.7}
 START_DELAY_FRAMES = 60  # frames to wait after "app ready" before creating the render product
 CAPTURE_ON_PLAY = "/omni/replicator/captureOnPlay"
+# A render product that has delivered frames and then returns nothing for this long has stopped
+# for good, so it is rebuilt. Both limits must pass: ticks alone would fire on a slow render, and
+# seconds alone would fire across a step that ran no app updates.
+STALL_TICKS = 60
+STALL_SECONDS = 2.0
 
 # Survives importlib.reload (dev_mcp_server.sh), which would otherwise lose the handle
 # to a server still holding the port.
@@ -113,6 +118,10 @@ class LiveView:
         self._encode_lock = threading.Lock()
         self._jpeg = None
         self._jpeg_id = 0
+        self._rp_has_frames = False
+        self._empty_ticks = 0
+        self._empty_since = None
+        self.rebuilds = 0
 
     def start(self):
         self.server.view = self
@@ -241,8 +250,35 @@ class LiveView:
         self.ann.attach([self.rp])
         self.stage_id = sid
         self.pending_cam = True
+        self._rp_has_frames = False
+        self._empty_ticks, self._empty_since = 0, None
         _log("render product ready")
         return True
+
+    def _check_stall(self, got_frame):
+        """Rebuild a render product that delivered frames and then went empty for good.
+
+        Measured on 5.1.0: once the timeline has played, deleting the stage's defaultPrim -- which
+        clear_scene does to /World -- leaves a render product created *before* that first play
+        returning empty data forever, while the product, the orchestrator and the SDG graphs all
+        still look healthy and the stage id is unchanged. A product created after the first play
+        survives the same deletion, and rebuilding the product (not the orchestrator) recovers.
+        Only a product that has delivered frames is judged, so one still warming up is left alone.
+        """
+        if got_frame:
+            self._rp_has_frames = True
+            self._empty_ticks, self._empty_since = 0, None
+            return
+        if not self._rp_has_frames:
+            return
+        now = time.time()
+        if self._empty_since is None:
+            self._empty_since = now
+        self._empty_ticks += 1
+        if self._empty_ticks >= STALL_TICKS and now - self._empty_since >= STALL_SECONDS:
+            self.rebuilds += 1
+            _log(f"render product stopped delivering frames; rebuilding it (rebuild {self.rebuilds})")
+            self._release_render_product()
 
     def _on_update(self, _e):
         # The extension starts mid-boot. Creating the render product while Kit is still loading
@@ -266,9 +302,11 @@ class LiveView:
             if self.ticks % 600 == 0:
                 _log(f"update: {e}")
             return
-        if d is not None and getattr(d, "size", 0):
+        got_frame = d is not None and bool(getattr(d, "size", 0))
+        if got_frame:
             self.publish_frame(np.asarray(d)[:, :, :3])
             self._fps_n += 1
+        self._check_stall(got_frame)
         t = time.time()
         if t - self._fps_t >= 1.0:
             self.fps = self._fps_n / (t - self._fps_t)
