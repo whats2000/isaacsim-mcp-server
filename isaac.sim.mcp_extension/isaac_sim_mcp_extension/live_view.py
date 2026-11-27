@@ -304,7 +304,10 @@ class LiveView:
             return
         got_frame = d is not None and bool(getattr(d, "size", 0))
         if got_frame:
-            self.publish_frame(np.asarray(d)[:, :, :3])
+            # Copy out of Replicator's buffer: get_data() returns a view of it by default, and an
+            # HTTP thread still encoding that view after the render product is released (a stage
+            # swap, or the stall rebuild above) reads freed memory and segfaults Kit.
+            self.publish_frame(np.ascontiguousarray(np.asarray(d)[:, :, :3]))
             self._fps_n += 1
         self._check_stall(got_frame)
         t = time.time()

@@ -461,6 +461,22 @@ def test_product_that_never_delivered_is_left_to_warm_up(app, replicator, clock)
     assert len(replicator.created) == 1
 
 
+def test_published_frame_is_a_copy_not_replicators_buffer(app, replicator, monkeypatch):
+    """get_data() returns a view of Replicator's memory; encoding it after release segfaulted Kit."""
+    copies = []
+
+    def copy(frame):
+        copies.append(frame)
+        return ("copy", frame)
+
+    monkeypatch.setattr(live_view.np, "ascontiguousarray", copy)
+    live_view.start(free_port(), HOST)
+    buffer = FakeFrame()
+    replicator.feed["data"] = buffer
+    tick(app, BOOT_TICKS + 1)
+    assert copies and live_view._active.frame == ("copy", buffer)
+
+
 def test_look_at_without_a_running_view_says_so(app):
     with pytest.raises(RuntimeError):
         live_view.look_at([1.0, 1.0, 1.0], [0.0, 0.0, 0.0])
