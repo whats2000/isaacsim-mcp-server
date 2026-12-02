@@ -1,5 +1,6 @@
 name: "\U0001F41B Bug Report"
 description: Submit a bug report to help us improve Isaac Sim MCP Server
+title: "[Bug] "
 labels: ["bug"]
 body:
   - type: markdown
