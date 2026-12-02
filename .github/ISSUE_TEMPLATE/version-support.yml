@@ -1,0 +1,68 @@
+name: "\U0001F4E6 Version Support"
+description: Request or track support for a new Isaac Sim release
+title: "[Version] Support Isaac Sim "
+labels: ["version support"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template to request support for an Isaac Sim release this project does not yet cover, or to track the work of adding it.
+        The supported range is listed in the README under **Prerequisites**.
+
+        Before you submit, please search the [existing issues](https://github.com/whats2000/isaacsim-mcp-server/issues?q=label%3A%22version+support%22) for the same release.
+
+  - type: input
+    id: isaac-sim-version
+    validations:
+      required: true
+    attributes:
+      label: Isaac Sim version
+      description: The release you want supported. List several if they should be handled together.
+      placeholder: "6.2.0"
+
+  - type: checkboxes
+    id: physics-backends
+    attributes:
+      label: Physics backends
+      description: Which runtimes of that release does this cover? On 6.x, PhysX and Newton are separate runtimes and are verified separately.
+      options:
+        - label: PhysX (`isaac-sim.sh`)
+        - label: Newton (`isaac-sim.newton.sh`)
+
+  - type: dropdown
+    id: current-status
+    validations:
+      required: true
+    attributes:
+      label: Current status
+      description: What happens when you run this project on that release today?
+      options:
+        - Not tried yet
+        - Tried, and it works as far as I tested
+        - Tried, and something breaks
+
+  - type: textarea
+    id: what-was-run
+    attributes:
+      label: What was run
+      description: |
+        If you tried it, say what you ran (for example `scripts/smoke_test.py` or the live suite), on which runtime, and what failed.
+        Paste error messages as text, not screenshots. Say what you did not run as well. A gap is fine; implied coverage is not.
+
+  - type: textarea
+    id: upstream-changes
+    attributes:
+      label: Upstream changes
+      description: |
+        Link the release notes, and list any changes in them that could affect this project:
+        renamed or removed APIs, behavior changes in `isaacsim.core.experimental.*`, `SimulationManager`, Newton, sensors, the URDF importer, or extension dependencies.
+
+  - type: textarea
+    id: contribution
+    validations:
+      required: true
+    attributes:
+      label: Your contribution
+      description: |
+        Is there any way that you could help, e.g. by running the live sweep on that release or submitting a PR?
+        Make sure to read the [contributing guidelines](https://github.com/whats2000/isaacsim-mcp-server/blob/main/CONTRIBUTING.md).
