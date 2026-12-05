@@ -122,6 +122,7 @@ def _install_isaac_stubs() -> None:
         # unambiguous shape descriptor.  The stub returns its first argument
         # unchanged so the production call-path stays exercisable in tests.
         np_stub.asarray = lambda *args, **kwargs: args[0]  # type: ignore[attr-defined]
+        np_stub.ascontiguousarray = lambda *args, **kwargs: args[0]  # type: ignore[attr-defined]
         # Dtype sentinels used as the `dtype` keyword argument in np.asarray
         # calls.  The stub asarray ignores them, but the attribute lookup must
         # not raise AttributeError.
