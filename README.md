@@ -3,7 +3,7 @@
 <!-- mcp-name: io.github.whats2000/isaacsim-mcp-server -->
 
 [![PyPI version](https://img.shields.io/pypi/v/isaacsim-mcp-server)](https://pypi.org/project/isaacsim-mcp-server/)
-[![Isaac Sim 5.1.0 - 6.0.1](https://img.shields.io/badge/Isaac_Sim-5.1.0_--_6.0.1-76b900)](https://developer.nvidia.com/isaac-sim)
+[![Isaac Sim 5.1.0 - 6.2.0](https://img.shields.io/badge/Isaac_Sim-5.1.0_--_6.2.0-76b900)](https://developer.nvidia.com/isaac-sim)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![MCP Quality](https://archestra.ai/mcp-catalog/api/badge/quality/whats2000/isaacsim-mcp-server)](https://archestra.ai/mcp-catalog/api/badge/quality/whats2000/isaacsim-mcp-server)
@@ -24,7 +24,7 @@ Connect any MCP-compatible IDE (Cursor, VS Code, Claude Code, Windsurf, Antigrav
 - **Step-and-observe** debugging -- step the simulation and inspect prim positions, joint states, and physics in one call
 - **Hot-reload** -- iterate on Python controllers without restarting Isaac Sim
 - **Multi-instance** -- run multiple Isaac Sim sessions side by side on different ports
-- Built for **Isaac Sim 5.1.0 - 6.0.1** (PhysX + Newton) with a modular adapter layer for version isolation
+- Built for **Isaac Sim 5.1.0 - 6.2.0** (PhysX + Newton) with a modular adapter layer for version isolation
 
 ---
 
@@ -50,7 +50,7 @@ cd isaacsim-mcp-server
 
 | Requirement | Version |
 |-------------|---------|
-| NVIDIA Isaac Sim | `5.1.0` - `6.0.1` (PhysX or Newton) |
+| NVIDIA Isaac Sim | `5.1.0` - `6.2.0` (PhysX or Newton) |
 | Python | `3.10+` |
 | `uv` | latest (for source install) |
 | Platform | Linux (Ubuntu 22.04+) or Windows 10/11 |
@@ -435,7 +435,7 @@ you start.
 
 | Affects | What happens | Issue |
 |---|---|---|
-| 6.0 Newton | Joint drives do not converge — a commanded target is overshot and the joint keeps going, and joint limits are not enforced. Scene setup, stepping and inspection are fine; run motion work on PhysX (`isaac-sim.sh`). | [#21](https://github.com/whats2000/isaacsim-mcp-server/issues/21) |
+| 6.0 - 6.2 Newton | Joint drives do not converge — a commanded target is overshot and the joint keeps going, and joint limits are not enforced. Scene setup, stepping and inspection are fine; run motion work on PhysX (`isaac-sim.sh`). | [#21](https://github.com/whats2000/isaacsim-mcp-server/issues/21) |
 | 6.0 | The first RTX camera created in a session cannot be removed. `create_camera` warns once when it hands you that camera. | [#20](https://github.com/whats2000/isaacsim-mcp-server/issues/20) |
 | 5.1 | `get_lidar_point_cloud` fills on roughly a third of reads, so a caller must retry. A lidar created while the timeline is running never fills at all — create it stopped. | [#31](https://github.com/whats2000/isaacsim-mcp-server/issues/31) |
 | 5.1 | An RTX lidar prim cannot be deleted; the prim is left behind as a `Camera`. `create_lidar` refuses such a path and names a free one. | [#25](https://github.com/whats2000/isaacsim-mcp-server/issues/25) |

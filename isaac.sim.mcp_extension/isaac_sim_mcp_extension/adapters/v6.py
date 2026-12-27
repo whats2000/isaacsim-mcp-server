@@ -872,6 +872,12 @@ class IsaacAdapterV6(IsaacAdapterBase):
         except Exception:
             pass
         self._guard_newton_unsupported_geometry()
+        # Nothing to simulate yet. A Newton model built on a lone ground plane
+        # breaks every body added later: 6.0.1 leaves them frozen, and 6.1+
+        # reject the model and latch _init_failed. PhysX must still prime here;
+        # see create_physics in handlers/scene.py.
+        if self._engine == "newton" and not self._newton_has_dynamics():
+            return
         # Keep whatever rate is already set. This runs from roughly nine call
         # sites — every step, joint read and physics-state query — and passing
         # a fixed dt reset the manager on each one. Measured on 6.0.1:
@@ -888,17 +894,33 @@ class IsaacAdapterV6(IsaacAdapterBase):
         except Exception:
             pass  # no rate to preserve yet, or the manager cannot answer
         SimulationManager.setup_simulation(dt=dt)
-        SimulationManager.initialize_physics()
+        try:
+            SimulationManager.initialize_physics()
+        except Exception as exc:
+            # 6.0.1 raises here for as long as a failed Newton build is latched,
+            # even after clear_scene; 6.1+ stay silent and step() retries.
+            newton_stage = self._newton_model_bodies()[0] if self._engine == "newton" else None
+            if not getattr(newton_stage, "_init_failed", False):
+                raise
+            if not self._refresh_newton_model_if_stale():
+                raise RuntimeError(self._NEWTON_BUILD_FAILED) from exc
+            SimulationManager.initialize_physics()
+
+    _NEWTON_BUILD_FAILED = (
+        "Newton could not build a model of this stage, so nothing can be simulated. "
+        "get_isaac_logs has the reason under '[Newton] Initialization failed'. Remove the "
+        "geometry it names, or run this scene on the PhysX engine."
+    )
 
     # Newton builds its model through SolverMuJoCo, whose geom_type_mapping has
     # no entry for GeoType.CONE (9) — see solver_mujoco.py add_geoms(). Kit
     # catches the resulting KeyError, logs "[Newton] Initialization failed:
-    # np.int32(9)", and latches NewtonStage._init_failed = True. That latch is
-    # permanent: initialize_newton() returns early forever after, so every
+    # np.int32(9)", and latches NewtonStage._init_failed = True. Kit clears
+    # that only on a STOP: until then initialize_newton() returns early, so every
     # later physics call dies with "Failed to create simulation view with
-    # backend 'newton'" and NOTHING recovers it — verified that deleting the
-    # cone, clear_scene, and rebuilding the PhysicsScene all still fail. Only a
-    # Kit restart clears it.
+    # backend 'newton'" — deleting the cone, clear_scene, and rebuilding the
+    # PhysicsScene all still failed. _ensure_physics_world now clears the latch
+    # once the stage can be built.
     #
     # Measured on 6.0.1-rc.7: cone + articulation bricks the session, while a
     # cone alone, a cylinder + articulation, and cone + articulation under
@@ -909,8 +931,7 @@ class IsaacAdapterV6(IsaacAdapterBase):
 
     # Newton's model builder also refuses a non-plane shape whose size is zero
     # ("Only plane shapes are allowed to have a size of zero"), and that failure
-    # latches _init_failed exactly like the cone one does — same permanent kill,
-    # same restart-only recovery. Found by the edge suite, which creates a
+    # latches _init_failed exactly like the cone one does. Found by the edge suite, which creates a
     # size=0 Cube: every later check reported a dead simulator.
     NEWTON_SIZE_ATTRS = {
         "Cube": ("size",),
@@ -941,6 +962,18 @@ class IsaacAdapterV6(IsaacAdapterBase):
         except Exception:
             pass
         return False
+
+    def _newton_has_dynamics(self) -> bool:
+        """Whether the stage holds a rigid body or an articulation; True if it cannot be read."""
+        try:
+            from pxr import UsdPhysics
+
+            return any(
+                prim.HasAPI(UsdPhysics.RigidBodyAPI) or prim.HasAPI(UsdPhysics.ArticulationRootAPI)
+                for prim in self.get_stage().Traverse()
+            )
+        except Exception:
+            return True
 
     def _newton_unsupported_geometry(self) -> list:
         """(path, reason) for prims that would brick Newton once an articulation exists."""
@@ -1185,9 +1218,14 @@ class IsaacAdapterV6(IsaacAdapterBase):
         newton_stage, model_bodies = self._newton_model_bodies()
         if newton_stage is None:
             return False
-        # Kit has not built a model yet, or a previous build failed and latched
-        # (see the cone guard) — leave both alone.
-        if not getattr(newton_stage, "initialized", False) or getattr(newton_stage, "_init_failed", False):
+        # A failed build latches until STOP, which a step-only loop never sends.
+        # Stepping or playing a stage with nothing dynamic on it is enough to
+        # latch on 6.1+, so retry once there is something to build.
+        latched = getattr(newton_stage, "_init_failed", False)
+        if latched and not self._newton_has_dynamics():
+            return False
+        # Kit has not built a model yet: leave it to Kit.
+        if not latched and not getattr(newton_stage, "initialized", False):
             return False
 
         try:
@@ -1199,7 +1237,7 @@ class IsaacAdapterV6(IsaacAdapterBase):
         except Exception:
             return False
 
-        if model_bodies is not None and model_bodies == stage_bodies:
+        if not latched and model_bodies is not None and model_bodies == stage_bodies:
             return False
         # Same refusal as _ensure_physics_world: this rebuild calls
         # initialize_newton() directly, so without the guard a cone or a
@@ -1209,6 +1247,7 @@ class IsaacAdapterV6(IsaacAdapterBase):
         self._guard_newton_unsupported_geometry()
         try:
             newton_stage.initialized = False
+            newton_stage._init_failed = False
             newton_stage.initialize_newton(None)
         except Exception as exc:
             print(f"_refresh_newton_model_if_stale: rebuild failed ({exc})")
@@ -1781,11 +1820,17 @@ class IsaacAdapterV6(IsaacAdapterBase):
         approximate = self._engine == "newton"
         suspended_graphs = []
         rebuilt_model = False
+        stepped_directly = False
         if approximate:
             import omni.kit.app
             import omni.timeline
 
             rebuilt_model = self._refresh_newton_model_if_stale()
+            if rebuilt_model:
+                # The tensor view belongs to the old model: reads through it fall
+                # back to the spawn pose and joint commands never arrive. This
+                # resets the model, so it must come before the solve, not after.
+                self._refresh_stale_physics_view()
 
             timeline = omni.timeline.get_timeline_interface()
             resume_paused = not timeline.is_playing()
@@ -1805,6 +1850,12 @@ class IsaacAdapterV6(IsaacAdapterBase):
                 # builds without NewtonStage.step_sim.
                 stepped_directly = self._newton_step_direct(num_steps)
                 if not stepped_directly:
+                    # Pumping cannot help a model that failed to build. 6.0.1
+                    # raises on its own; 6.1+ would report a frozen scene as
+                    # stepped.
+                    newton_stage, _ = self._newton_model_bodies()
+                    if getattr(newton_stage, "_init_failed", False) and self._newton_has_dynamics():
+                        raise RuntimeError(self._NEWTON_BUILD_FAILED)
                     if resume_paused:
                         timeline.play()
                     try:
@@ -1815,15 +1866,15 @@ class IsaacAdapterV6(IsaacAdapterBase):
                             # Pause, not stop: stop resets to the spawn pose and
                             # throws away the physics result being measured.
                             timeline.pause()
+                            # pause() is queued for the next tick; commit so
+                            # the next step does not find the timeline playing.
+                            timeline.commit()
         else:
             SimulationManager.step(steps=num_steps)
 
-        if rebuilt_model:
-            # The rebuild itself leaves the tensor view usable, but the
-            # play/pump/pause cycle above then invalidates it, so the next
-            # articulation read degrades to the drive-target fallback and
-            # reports the caller's own command back (caught by position_source
-            # during testing). Re-prime once so reads stay physics-backed.
+        if rebuilt_model and not stepped_directly:
+            # The play/pump/pause cycle invalidates the tensor view, so the next
+            # articulation read would echo the caller's own command back.
             try:
                 self._ensure_physics_world()
             except Exception as exc:

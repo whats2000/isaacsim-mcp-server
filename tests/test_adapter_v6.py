@@ -1162,17 +1162,17 @@ def test_v6_newton_model_rebuild_is_newton_only_and_never_runs_while_playing():
     assert src, "_refresh_newton_model_if_stale not found"
     assert 'self._engine != "newton"' in src, "the rebuild must not touch PhysX"
     assert "is_playing" in src, "a rebuild underneath a running scene is what aborts the GPU pipeline"
-    assert "_init_failed" in src, "a latched Newton failure (see the cone guard) must be left alone"
+    assert "_init_failed" in src, "a latched Newton failure must be told apart from a model Kit has not built yet"
 
 
 def test_v6_step_reprimes_physics_after_a_newton_model_rebuild():
-    """The play/pump/pause cycle invalidates the tensor view the rebuild left valid.
+    """The tensor view belongs to the old model, so a rebuild has to replace it.
 
     Without this the next joint read degrades to the drive-target fallback and
     echoes the caller's own command back — caught live by position_source.
     """
     src = _v6_function_src("step")
-    assert "_ensure_physics_world" in src, "step must re-prime physics after rebuilding the Newton model"
+    assert "_refresh_stale_physics_view" in src, "step must replace the physics view after rebuilding the Newton model"
 
 
 def test_v6_articulation_calls_heal_a_stale_physics_view():

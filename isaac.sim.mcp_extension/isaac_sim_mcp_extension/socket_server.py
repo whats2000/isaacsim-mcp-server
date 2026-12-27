@@ -32,6 +32,13 @@ import time
 import traceback
 from typing import Any, Callable, Dict
 
+# Commands whose effect lands on the next app tick, so the reply waits for one.
+# timeline.stop() only queues the stop, and PhysX restores the spawn poses a
+# tick later: replying at once let a prompt read return the fallen pose under a
+# "success". One frame was enough 18/18 on 5.1.0, 6.0.1 and 6.2.0;
+# timeline.commit() is not a substitute, it moves the state but not the poses.
+_SETTLE_ONE_FRAME = frozenset({"simulation.stop"})
+
 
 class SocketServer:
     """Manages a TCP socket server that accepts JSON commands and returns responses.
@@ -139,6 +146,12 @@ class SocketServer:
         async def execute_wrapper() -> None:
             try:
                 response = self._command_handler(command)
+                if command.get("type") in _SETTLE_ONE_FRAME and response.get("status") == "success":
+                    import omni.kit.app
+
+                    # Awaiting yields to Kit; it does not pump the loop, which
+                    # the note above forbids.
+                    await omni.kit.app.get_app().next_update_async()
                 response_json = json.dumps(response)
                 try:
                     client.sendall(response_json.encode("utf-8"))

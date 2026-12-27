@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "isaacsim-mcp-server"
 dynamic = ["version"]
-description = "Control NVIDIA Isaac Sim 5.1.0 - 6.0.1 (PhysX + Newton) through MCP -- 43 tools for scene management, robot control, sensors, and simulation"
+description = "Control NVIDIA Isaac Sim 5.1.0 - 6.2.0 (PhysX + Newton) through MCP -- 43 tools for scene management, robot control, sensors, and simulation"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
